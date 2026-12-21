@@ -48,11 +48,11 @@
 // 2021/02/25  t.hara
 //   Implement the CR bit of the reset register (reg_ptr=15).
 //   Removed the circuit that resets the one-second counter every time the time is updated.
-// 2026/09/14  KdL
+// 2026/12/21  KdL
 //   Deterministic valid cold start: 1980-01-01, Tuesday, 00:00:00.
 //   Fixed noon calendar carry in 12-hour mode.
 //   Read 12/24 mode directly from its register.
-//   Honor Timer EN and preserve pending second carry.
+//   Honor Timer EN: preserve pending carry only when enabled, clear when EN=0.
 //   Keep the LFSR running during RTC register writes.
 // ============================================================================
 
@@ -138,18 +138,20 @@ module rtc (
     // -------------------------------------------------------------
     // RTC register write
     // -------------------------------------------------------------
-    assign w_lfsr_d0 = ~(ff_1sec_cnt[21] ^ ff_1sec_cnt[20]);
+    assign w_lfsr_d0   = ~(ff_1sec_cnt[21] ^ ff_1sec_cnt[20]);
     assign w_1sec_tick = clkena && (ff_1sec_cnt == c_1sec_cnt0);
 
     always @( posedge clk21m ) begin
-        // Keep the original LFSR running during I/O writes and Timer EN=0.
+        // Keep LFSR running during I/O writes and Timer EN=0
         if( clkena ) begin
             if( ff_1sec_cnt != c_1sec_cnt0 ) begin
                 ff_1sec_cnt <= { ff_1sec_cnt[20:0], w_lfsr_d0 };
             end
             else begin
-                ff_1sec_cnt <= 22'd0;
-                ff_1sec_pending <= 1'b1;
+                ff_1sec_cnt     <= 22'd0;
+                if( reg_mode[3] ) begin
+                    ff_1sec_pending <= 1'b1;
+                end
             end
         end
 
@@ -191,16 +193,19 @@ module rtc (
 
             if( reg_ptr == 4'd13 ) begin
                 reg_mode <= dbo[3:0];
+                if( dbo[3] == 1'b0 ) begin
+                    ff_1sec_pending <= 1'b0;
+                end
             end
             else if( reg_ptr == 4'd15 ) begin
                 if( dbo[1] == 1'b1 ) begin
-                    ff_1sec_cnt <= 22'd0;
+                    ff_1sec_cnt     <= 22'd0;
                     ff_1sec_pending <= 1'b0;
                 end
             end
         end
         else if( reg_mode[3] && (w_1sec_tick || ff_1sec_pending) ) begin
-                // Consume one carry; a coincident write holds it instead.
+                // Consume pending 1s carry
                 ff_1sec_pending <= 1'b0;
                 if( reg_sec[3:0] != 4'h9 ) begin
                     reg_sec[3:0] <= reg_sec[3:0] + 4'h1;
@@ -231,7 +236,7 @@ module rtc (
                                     reg_hou[3:0] <= reg_hou[3:0] + 4'h1;
                                 end
                                 else if( reg_1224 == 1'b0 && reg_hou == 6'h11 ) begin
-                                    // 12-hour AM -> PM is noon, not a new day.
+                                    // 12-hour mode: 11 AM -> 12 PM (no day carry)
                                     reg_hou[4:0]    <= 5'h0;
                                     reg_hou[5]      <= 1'b1;
                                 end
