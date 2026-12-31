@@ -2196,7 +2196,6 @@ begin
                     MCycles <= "010";
                     case to_integer(unsigned(MCycle)) is
                     when 1 =>
-                        NoRead <= '1';
                         I_MULUB <= '1';
                         Set_BusB_To(2 downto 0) <= IR(5 downto 3);
                         Set_BusB_To(3) <= '0';
@@ -2213,7 +2212,6 @@ begin
                     MCycles <= "010";
                     case to_integer(unsigned(MCycle)) is
                     when 1 =>
-                    NoRead <= '1';
                         if DPAIR = "11" then
                             Set_BusB_To(3 downto 0) <= "1000";
                         else
