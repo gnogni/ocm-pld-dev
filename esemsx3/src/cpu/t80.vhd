@@ -678,6 +678,31 @@ begin
                     DI_Reg(4) xor DI_Reg(5) xor DI_Reg(6) xor DI_Reg(7));
             end if;
 
+            if T_Res = '1' and I_MULU = '1' then
+                -- R800 MULUB / MULUW: H, N, X and Y do not change
+                F(Flag_S) <= '0';
+                F(Flag_P) <= '0';
+                F(Flag_Z) <= '0';
+                F(Flag_C) <= '0';
+                if IR(1) = '0' then
+                    -- MULUB: the product is in the upper half
+                    if MULU_Prod32(31 downto 16) = x"0000" then
+                        F(Flag_Z) <= '1';
+                    end if;
+                    if MULU_Prod32(31 downto 24) /= x"00" then
+                        F(Flag_C) <= '1';
+                    end if;
+                else
+                    -- MULUW
+                    if MULU_Prod32 = x"00000000" then
+                        F(Flag_Z) <= '1';
+                    end if;
+                    if MULU_Prod32(31 downto 16) /= x"0000" then
+                        F(Flag_C) <= '1';
+                    end if;
+                end if;
+            end if;
+
             if TState = 1 and Auto_Wait_t1 = '0' then
                 DO <= BusB;
                 if I_RLD = '1' then
@@ -763,7 +788,11 @@ begin
                     else
                         MULU_Prod32(15 downto 0) <= RegBusA;
                         MULU_Prod32(31 downto 16) <= X"0000";
-                        MULU_Fakt1 <= RegBusB;
+                        if Set_BusB_To(3) = '1' then
+                            MULU_Fakt1 <= std_logic_vector(SP);     -- MULUW HL,SP
+                        else
+                            MULU_Fakt1 <= RegBusB;
+                        end if;
                     end if;
                 else
                     MULU_Prod32 <= MULU_tmp;
@@ -827,7 +856,9 @@ begin
                 (TState = 3 and MCycle = "001" and IncDec_16(2) = '1')) and IncDec_16(1 downto 0) = "10" else
             -- EX HL,DL
             Alternate & "10" when ExchangeDH = '1' and TState = 3 else
-            Alternate & "01" when (ExchangeDH = '1' or I_MULU = '1') and TState = 4 else
+            Alternate & "01" when ExchangeDH = '1' and TState = 4 else
+            -- MULUW: the lower half goes to HL at TState = 4 (RegAddrA_r), the upper half to DE at TState = 5
+            Alternate & "01" when I_MULU = '1' and TState = 5 else
             -- Bus A / Write
             RegAddrA_r;
 
@@ -855,7 +886,7 @@ begin
             end case;
         end if;
 
-        if I_MULU = '1' and (T_Res = '1' or TState = 4) then    -- TState = 4 DE write
+        if I_MULU = '1' and (T_Res = '1' or TState = 4) then    -- TState = 4 HL write (MULUW)
             RegWEH <= '1';
             RegWEL <= '1';
         end if;
@@ -885,7 +916,7 @@ begin
                 RegDIH <= MULU_Prod32(31 downto 24);
                 RegDIL <= MULU_Prod32(23 downto 16);
             else
-                RegDIH <= MULU_tmp(15 downto 8);    -- TState = 4 DE write
+                RegDIH <= MULU_tmp(15 downto 8);    -- TState = 4 HL write (MULUW)
                 RegDIL <= MULU_tmp(7 downto 0);
             end if;
         end if;
